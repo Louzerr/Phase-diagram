@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ternary phase diagrams</title>
+<style>
+:root{--bg:#fff;--fg:#1f1f1e;--mut:#6b6b66;--card:#f3f2ee;--acc:#185FA5;--bd:#d6d4cc}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1a;--fg:#ecebe6;--mut:#a3a29b;--card:#2a2a27;--acc:#85B7EB;--bd:#44443f}}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0 auto;padding:14px;max-width:560px}
+h1{font-size:19px;font-weight:500;margin:0 0 8px}
+select,button,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px}
+select{width:100%}button{cursor:pointer}
+svg{width:100%;touch-action:none;cursor:crosshair;display:block;margin-top:8px}
+svg text{fill:var(--mut);font-size:11px}svg .p{fill:var(--fg);font-weight:600;font-size:12px}svg .v{fill:var(--fg);font-weight:600;font-size:13px}
+.row{display:grid;grid-template-columns:auto 1fr 64px;gap:8px 12px;align-items:center;margin:8px 0;font-size:14px}.row label{color:var(--mut)}.row span{text-align:right;font-weight:500}
+.m{display:grid;grid-template-columns:74px 34px minmax(0,1fr) 34px 70px;gap:6px;align-items:center;margin:6px 0;font-size:13px}.m input[type=range]{min-width:0;width:100%}.m button{padding:3px 0}.m span{text-align:right;font-weight:500}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.card{background:var(--card);border-radius:8px;padding:12px}.card small{display:block;color:var(--mut);font-size:12px}.card b{font-weight:500}.wide{grid-column:1/-1}
+.pts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.pts button{padding:3px 9px;font-size:13px}.pts button.on{border-color:var(--acc);color:var(--acc)}
+</style></head><body>
+<h1>Ternary phase diagrams</h1>
+<select id="dsel" aria-label="Choose a diagram"></select>
+<svg id="svg" viewBox="0 0 380 350" role="img" aria-label="Ternary phase diagram"></svg>
+<div class="row"><label for="ts">Temperature</label><input type="range" id="ts" min="0" max="100" step="1"><span id="tv"></span></div>
+<div style="font-size:13px;color:var(--mut)">Add or remove a substance (kg):</div>
+<div id="mix"></div>
+<div style="font-size:13px;color:var(--mut)">Appointed points (tap to move the mixture there, total mass kept):</div>
+<div class="pts" id="pts"></div>
+<div id="note" style="font-size:12px;color:var(--mut)"></div>
+<div class="cards">
+<div class="card"><small>Region</small><b id="reg"></b></div>
+<div class="card"><small>Degrees of freedom F (constant T, P)</small><b id="fv" style="font-size:20px"></b></div>
+<div class="card wide"><small>Mixture and selected point</small><b id="ovr"></b><div id="pinfo" style="font-size:13px;color:var(--mut)"></div></div>
+<div class="card wide" aria-live="polite"><small>Phases present and lever rule</small><div id="lev" style="line-height:1.65"></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const AP=[190,46],LV=[40,306],RV=[340,306];
+const xy=z=>[z[0]*AP[0]+z[1]*LV[0]+z[2]*RV[0],z[0]*AP[1]+(z[1]+z[2])*306];
+const zOf=P=>{const t=(306-P[1])/260,r=(P[0]-40-150*t)/300;return[t,1-t-r,r]};
+function cr(p,n){const o=[];for(let i=0;i<p.length-1;i++){const p0=p[Math.max(0,i-1)],p1=p[i],p2=p[i+1],p3=p[Math.min(p.length-1,i+2)];
+ for(let s=0;s<n;s++){const t=s/n,t2=t*t,t3=t2*t;o.push([0,1].map(k=>0.5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3)))}}
+ o.push(p[p.length-1]);return o}
+const pl=a=>a.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' '),rv=a=>a.slice().reverse();
+function inPoly(p,P){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>P[1])!==(b[1]>P[1])&&P[0]<(b[0]-a[0])*(P[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+const cx=(a,b)=>a[0]*b[1]-a[1]*b[0],sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+/* ---------- diagram 1: acetic acid - water - butanol (liquid-liquid, type I) ---------- */
+const PIXT=[342,17],PIXL=[107,460],PIXR=[577,460];
+const fromPix=q=>{const a=(460-q[1])/443,b=(q[0]-107-235*a)/470;return[a,1-a-b,b]};
+function llBuild(T){
+ const s=Math.max(0,Math.min(1,(100-T)/80));
+ const Lp=[[133,458],[152,428],[176,395],[205,362],[238,333],[262,319],[289,313],[318,310],[335,310]].map(fromPix);
+ const Rp=[[335,310],[365,313],[395,322],[425,340],[456,369],[485,400],[508,430],[526,458]].map(fromPix);
+ const Pl=Lp[Lp.length-1],sc=z=>z.map((v,i)=>Pl[i]+s*(v-Pl[i]));
+ const Lx=cr(Lp.map(sc).map(xy),8),Rx=cr(rv(Rp).map(sc).map(xy),8); /* both run base -> plait point */
+ const cum=a=>{const c=[0];for(let i=1;i<a.length;i++)c.push(c[i-1]+dist(a[i],a[i-1]));return c.map(v=>v/(c[c.length-1]||1))};
+ const cL=cum(Lx),cR=cum(Rx),iA=6*8,iC=(Rp.length-1-4)*8,uA=cL[iA],vC=cR[iC];
+ const at=(arr,c,u)=>{let i=1;while(i<c.length-1&&c[i]<u)i++;const f=(u-c[i-1])/((c[i]-c[i-1])||1);return[arr[i-1][0]+(arr[i][0]-arr[i-1][0])*f,arr[i-1][1]+(arr[i][1]-arr[i-1][1])*f]};
+ const g=u=>u<=uA?u/uA*vC:vC+(u-uA)/(1-uA)*(1-vC);
+ const tie=u=>[at(Lx,cL,u),at(Rx,cR,g(u))];
+ const poly=Lx.concat(rv(Rx));
+ const B=[0.2731,0.3124,0.4145];
+ const mk=(k,z)=>({k:k,z:z});
+ const tl=tie(uA);
+ const pts=[mk('A',zOf(tl[0])),mk('B',B),mk('C',zOf(tl[1])),mk('P',zOf(Lx[Lx.length-1]))];
+ pts[0].d='water-rich phase of the tie line through B';pts[1].d='an example mixture';pts[2].d='butanol-rich phase of the tie line through B';pts[3].d='plait point (the two phases become identical)';
+ const lines=[Lx,Rx];
+ const fam=[.12,.28,.45,.62,.8,.92].map(u=>tie(u));
+ function eq(z){
+  const P=xy(z);
+  if(dist(P,Lx[Lx.length-1])<3)return{name:'Plait point (critical): one phase',F:1,ph:[{n:'Solution',z:z,f:1}]};
+  if(!inPoly(poly,P))return{name:'One phase',F:2,ph:[{n:'Solution',z:z,f:1}]};
+  let best=null,prev=null;
+  for(let k=0;k<=400;k++){const u=k/400*0.999,e=tie(u),f=cx(sub(e[1],e[0]),sub(P,e[0]));
+   if(prev&&prev[1]*f<=0){const t=prev[1]/(prev[1]-f||1),uu=prev[0]+(u-prev[0])*t;best=tie(uu);break}prev=[u,f]}
+  if(!best){let m=1e9;for(let k=0;k<=400;k++){const e=tie(k/400*0.999),f=Math.abs(cx(sub(e[1],e[0]),sub(P,e[0])))/dist(e[0],e[1]);if(f<m){m=f;best=e}}}
+  const fR=dist(P,best[0])/dist(best[1],best[0]);
+  return{name:'Two phases',F:1,ph:[{n:'Water-rich phase',z:zOf(best[0]),f:1-fR},{n:'Butanol-rich phase',z:zOf(best[1]),f:fR}],tie:best}}
+ return{regs:[{n:'One phase',p:[AP,LV,RV],c:'#378ADD',o:.14},{n:'Two phases',p:poly,c:'#EF9F27',o:.3}],lines:lines,fam:fam,pts:pts,eq:eq,labels:[['One phase',[0.62,0.2,0.18]],['Two phases',[0.12,0.45,0.43]]]}}
+/* ---------- diagram 2: two salts (AX, BX) and water: solubility isotherm ---------- */
+function saltBuild(T){
+ const s=1+0.004*(T-25),sc=z=>[1-s*(1-z[0]),s*z[1],s*z[2]];
+ const A=[0.5,0.5,0],B=[0.44,0,0.56],C=[0.3,0.3,0.4],q=0.2;
+ const acC=[A,[0.49,0.408,0.102],[0.4775,0.3375,0.185],[0.4425,0.3,0.2575],[0.385,0.29,0.325],[0.335,0.291,0.374],C].map(sc);
+ const cbC=[C,[0.335,0.235,0.43],[0.38,0.158,0.462],[0.42,0.077,0.503],B].map(sc);
+ const AC=cr(acC.map(xy),10),CB=cr(cbC.map(xy),10),Cs=sc(C),cp=xy(Cs),Av=xy(sc(A)),Bv=xy(sc(B));
+ const POLY={sol:[AP,Av].concat(AC,CB,[Bv]),left:[LV,Av].concat(AC),right:[RV,cp].concat(CB.slice(1))};
+ const ray=(V,P,cv)=>{let best=null;const d=sub(P,V);for(let i=0;i<cv.length-1;i++){const a=cv[i],b=cv[i+1],e=sub(b,a),den=cx(d,e);if(Math.abs(den)<1e-12)continue;
+  const t=cx(sub(a,V),e)/den,u=cx(sub(a,V),d)/den;if(u>=-1e-9&&u<=1+1e-9&&t>=1-1e-6&&(!best||t<best.t))best={t:t,pt:[V[0]+t*d[0],V[1]+t*d[1]]}}return best};
+ const tM=q/(Cs[2]+q-q*Cs[1]-q*Cs[2]),M=[tM*Cs[0],1-tM+tM*Cs[1],tM*Cs[2]],Q=[0,1-q,q];
+ const hitN=ray(AP,xy(Q),AC),N=hitN?zOf(hitN.pt):sc([0.49,0.408,0.102]);
+ const pts=[{k:'A',z:sc(A),d:'AX saturated in pure water'},{k:'B',z:sc(B),d:'BX saturated in pure water'},{k:'C',z:Cs,d:'solution saturated in both salts'},{k:'N',z:N,d:'saturated AX solution on the N–Q evaporation line'},{k:'M',z:M,d:'on line AX–C: solution C + solid AX'},{k:'Q',z:Q,d:'dry mixture, 80% AX : 20% BX'}];
+ function eq(z){
+  const P=xy(z),c=z[0]/Cs[0],a=z[1]-c*Cs[1],b=z[2]-c*Cs[2];
+  if(c<=1+1e-9&&a>=-1e-6&&b>=-1e-6){
+   const ph=[{n:'Solution C',z:Cs,f:c},{n:'AX(s)',z:[0,1,0],f:Math.max(0,a)},{n:'BX(s)',z:[0,0,1],f:Math.max(0,b)}].filter(p=>p.f>1e-6);
+   return{name:ph.length===3?'AX(s) + BX(s) + solution C':ph.map(p=>p.n).join(' + ')+(ph.length===2&&ph[0].n==='Solution C'?' (edge of the triangle)':''),F:Math.max(0,4-ph.length-1)+(ph.length===3?0:0),ph:ph}}
+  if(inPoly(POLY.sol,P))return{name:'Unsaturated solution',F:2,ph:[{n:'Solution',z:z,f:1}]};
+  const left=inPoly(POLY.left,P)?true:inPoly(POLY.right,P)?false:cx(sub(cp,LV),sub(P,LV))<0,V=left?LV:RV,h=ray(V,P,left?AC:CB),sn=left?'AX(s)':'BX(s)';
+  if(!h)return{name:'Saturated solution',F:2,ph:[{n:'Solution',z:z,f:1}]};
+  const fl=Math.min(1,1/h.t);
+  return{name:sn+' + solution',F:1,ph:[{n:'Solution (on curve)',z:zOf(h.pt),f:fl},{n:sn,z:left?[0,1,0]:[0,0,1],f:1-fl}],tie:[V,h.pt]}}
+ return{regs:[{n:'Solution',p:POLY.sol,c:'#378ADD',o:.18},{n:'AX(s) + solution',p:POLY.left,c:'#EF9F27',o:.28},{n:'BX(s) + solution',p:POLY.right,c:'#1D9E75',o:.25},{n:'AX + BX + soln C',p:[LV,cp,RV],c:'#7F77DD',o:.25}],
+  lines:[AC.concat(CB.slice(1)),[LV,cp],[RV,cp],[AP,xy(Q)]],fam:[],pts:pts,eq:eq,labels:[['Solution',[0.75,0.18,0.07]],['AX(s) + solution',[0.27,0.62,0.11]],['BX(s) + solution',[0.2,0.07,0.73]],['AX + BX + soln C',[0.06,0.5,0.44]]]}}
+const DEFS=[
+ {name:'Liquid–liquid: CH₃COOH–H₂O–butanol',names:['CH₃COOH','H₂O','Butanol'],build:llBuild,T:20,T0:'Illustrative: the two-phase region shrinks above 20 °C and vanishes at 100 °C (the figure is drawn at one temperature).',
+  start:[27.3,31.2,41.5],note:'Acetic acid distributes between the water-rich and butanol-rich layers. Tie lines between the drawn one are interpolated.'},
+ {name:'Solid–liquid: AX–BX–H₂O (two salts, one ion)',names:['H₂O','AX','BX'],build:saltBuild,T:25,
+  start:[49,40.8,10.2],note:'Isothermal solubility diagram. Solubility rises with T (illustrative); the figure is drawn at 25 °C. Removing water moves the mixture straight away from the H₂O corner.'}];
+let D,B,m=[0,0,0],selPt=null;
+function el(n,a,id){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(id?$(id):$('svg')).appendChild(e);return e}
+function draw(){
+ const svg=$('svg');svg.innerHTML='';B=D.build(+$('ts').value);
+ B.regs.forEach(r=>el('polygon',{points:pl(r.p),style:'fill:'+r.c+';fill-opacity:'+r.o+';stroke:none'}));
+ [0.2,0.4,0.6,0.8].forEach(f=>[[[f,1-f,0],[f,0,1-f]],[[1-f,f,0],[0,f,1-f]],[[1-f,0,f],[0,1-f,f]]].forEach(s=>{const a=xy(s[0]),b=xy(s[1]);el('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],style:'stroke:var(--bd);stroke-width:.5'})}));
+ (B.fam||[]).forEach(f=>el('line',{x1:f[0][0],y1:f[0][1],x2:f[1][0],y2:f[1][1],style:'stroke:var(--mut);stroke-width:.7;stroke-dasharray:3 3'}));
+ el('polygon',{points:pl([AP,LV,RV]),fill:'none',style:'stroke:var(--fg);stroke-width:1.5;stroke-linejoin:round'});
+ B.lines.forEach(l=>el('polyline',{points:pl(l),fill:'none',style:'stroke:var(--fg);stroke-width:1.8;stroke-linejoin:round'}));
+ B.labels.forEach(l=>{const p=xy(l[1]),t=el('text',{x:p[0],y:p[1],'text-anchor':'middle'});t.textContent=l[0]});
+ B.pts.forEach(q=>{const p=xy(q.z);el('circle',{cx:p[0],cy:p[1],r:3.5,style:'fill:var(--acc)'});const t=el('text',{x:p[0]+6,y:p[1]-6,class:'p'});t.textContent=q.k});
+ const nm=D.names;[[190,30,nm[0]],[40,330,nm[1]],[340,330,nm[2]]].forEach(v=>{const t=el('text',{x:v[0],y:v[1],'text-anchor':'middle',class:'v'});t.textContent=v[2]});
+ el('line',{id:'tie',x1:0,y1:0,x2:0,y2:0,style:'stroke:var(--acc);stroke-width:2.5',opacity:0});
+ el('circle',{id:'sm',r:4.5,style:'fill:var(--bg);stroke:var(--acc);stroke-width:2',opacity:0});el('circle',{id:'sm2',r:4.5,style:'fill:var(--bg);stroke:var(--acc);stroke-width:2',opacity:0});
+ el('circle',{id:'dot',r:6.5,style:'fill:var(--fg);stroke:var(--bg);stroke-width:2'});update()}
+const tot=()=>m[0]+m[1]+m[2];
+const zNow=()=>{const t=tot()||1;return[m[0]/t,m[1]/t,m[2]/t]};
+const pc=v=>(v*100).toFixed(1),kg=v=>(Math.round(v*10)/10).toFixed(1);
+const cstr=z=>D.names.map((n,i)=>n+' '+pc(z[i])+'%').join(', ');
+function update(){
+ const z=zNow(),t=tot();[0,1,2].forEach(i=>{$('mv'+i).textContent=kg(m[i])+' kg';$('ms'+i).value=m[i]});
+ $('tv').textContent=$('ts').value+' °C';
+ const P=xy(z),d=$('dot');d.setAttribute('cx',P[0]);d.setAttribute('cy',P[1]);
+ const r=B.eq(z);$('reg').textContent=t>0?r.name:'Empty';$('fv').textContent=t>0?r.F:'–';
+ $('ovr').textContent=kg(t)+' kg: '+cstr(z.map(v=>v));
+ const sp=selPt!==null?B.pts[selPt]:null;$('pinfo').textContent=sp?sp.k+' – '+sp.d+': '+cstr(sp.z):'';
+ [...$('pts').children].forEach((b,k)=>b.className=k===selPt?'on':'');
+ ['tie','sm','sm2'].forEach(id=>$(id).setAttribute('opacity',0));
+ if(r.tie){const e=r.tie,l=$('tie');l.setAttribute('x1',e[0][0]);l.setAttribute('y1',e[0][1]);l.setAttribute('x2',e[1][0]);l.setAttribute('y2',e[1][1]);l.setAttribute('opacity',1);
+  [['sm',e[0]],['sm2',e[1]]].forEach(q=>{$(q[0]).setAttribute('cx',q[1][0]);$(q[0]).setAttribute('cy',q[1][1]);$(q[0]).setAttribute('opacity',1)})}
+ let h=r.ph.map(p=>'<b>'+p.n+'</b>: '+kg(p.f*t)+' kg ('+pc(p.f)+' wt%)<br><span style="color:var(--mut);font-size:13px">&nbsp;&nbsp;'+cstr(p.z)+'</span>').join('<br>');
+ if(r.ph.length===2)h+='<br><span style="color:var(--mut);font-size:13px">Lever rule: amount of a phase = distance from the mixture to the other end of the tie line ÷ whole tie line.</span>';
+ if(r.F===0)h+='<br><span style="color:var(--mut);font-size:13px">Three phases: the amounts follow from solving the mass balance in the triangle AX–BX–C.</span>';
+ $('lev').innerHTML=t>0?h:'Add some substance.'}
+function setZ(z){const t=tot()||100;m=[z[0]*t,z[1]*t,z[2]*t];update()}
+function load(i){D=DEFS[i];selPt=null;$('ts').value=D.T;m=D.start.slice();$('note').textContent=(D.note||'')+(D.T0?' '+D.T0:'');
+ $('mix').innerHTML='';D.names.forEach((n,k)=>{const r=document.createElement('div');r.className='m';
+  r.innerHTML='<span style="text-align:left;font-weight:600">'+n+'</span><button aria-label="remove 5 kg of '+n+'">−5</button><input type="range" id="ms'+k+'" min="0" max="200" step="0.5" aria-label="'+n+' (kg)"><button aria-label="add 5 kg of '+n+'">+5</button><span id="mv'+k+'"></span>';
+  const b=r.querySelectorAll('button');b[0].onclick=()=>{m[k]=Math.max(0,m[k]-5);selPt=null;update()};b[1].onclick=()=>{m[k]=Math.min(200,m[k]+5);selPt=null;update()};
+  r.querySelector('input').oninput=e=>{m[k]=+e.target.value;selPt=null;update()};$('mix').appendChild(r)});
+ draw();const pb=$('pts');pb.innerHTML='';B.pts.forEach((q,k)=>{const b=document.createElement('button');b.textContent=q.k;b.onclick=()=>{selPt=k;setZ(q.z)};pb.appendChild(b)});update()}
+function fromEv(e){const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('svg').getScreenCTM().inverse());
+ let t=(306-p.y)/260,r=(p.x-40-150*t)/300;t=Math.min(1,Math.max(0,t));r=Math.max(0,r);let l=Math.max(0,1-t-r);const s=t+l+r||1;selPt=null;setZ([t/s,l/s,r/s])}
+let down=false;$('svg').onpointerdown=e=>{down=true;fromEv(e)};$('svg').onpointermove=e=>{if(down)fromEv(e)};window.onpointerup=()=>down=false;
+$('ts').oninput=()=>draw();
+DEFS.forEach((d,i)=>{const o=document.createElement('option');o.value=i;o.textContent=d.name;$('dsel').appendChild(o)});
+$('dsel').onchange=e=>load(+e.target.value);load(0);
+</script></body></html>

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary phase diagrams</title>
+<style>
+:root{--bg:#fff;--fg:#1f1f1e;--mut:#6b6b66;--card:#f3f2ee;--acc:#185FA5;--bd:#d6d4cc}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1a;--fg:#ecebe6;--mut:#a3a29b;--card:#2a2a27;--acc:#85B7EB;--bd:#44443f}}
+body{font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0 auto;padding:14px;max-width:560px}
+h1{font-size:19px;font-weight:500;margin:0 0 8px}
+select,button,input{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 10px}
+select{width:100%}button{cursor:pointer}
+svg{width:100%;touch-action:none;cursor:crosshair;display:block;margin-top:8px}
+svg text{fill:var(--mut);font-size:11px}svg .l{fill:var(--fg);font-size:11px}svg .p{fill:var(--fg);font-weight:600;font-size:12px}
+.row{display:grid;grid-template-columns:auto 1fr 70px;gap:8px 12px;align-items:center;margin:8px 0;font-size:14px}.row label{color:var(--mut)}.row span{text-align:right;font-weight:500}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.card{background:var(--card);border-radius:8px;padding:12px}.card small{display:block;color:var(--mut);font-size:12px}.card b{font-weight:500}.wide{grid-column:1/-1}
+.pts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.pts button{padding:3px 9px;font-size:13px}.pts button.on{border-color:var(--acc);color:var(--acc)}
+#mm input{width:66px;padding:3px 6px}
+</style></head><body>
+<h1>Binary phase diagrams</h1>
+<select id="dsel" aria-label="Choose a diagram"></select>
+<svg id="svg" viewBox="0 0 380 300" role="img" aria-label="Phase diagram"></svg>
+<div class="row"><label for="xs">Composition</label><input type="range" id="xs"><span id="xv"></span>
+<label for="ts">Temperature</label><input type="range" id="ts"><span id="tv"></span></div>
+<div id="mm" style="display:none;font-size:13px;color:var(--mut);margin-bottom:6px">Molar mass (g/mol): A <input id="mA" type="number" value="40.08" min="1" step="0.1"> &nbsp;B <input id="mB" type="number" value="28.09" min="1" step="0.1"></div>
+<div style="font-size:13px;color:var(--mut)">Appointed points (tap to jump there):</div>
+<div class="pts" id="pts"></div><div id="note" style="font-size:12px;color:var(--mut)"></div>
+<div class="cards">
+<div class="card"><small>Region</small><b id="reg"></b></div>
+<div class="card"><small>Degrees of freedom F (constant P)</small><b id="fv" style="font-size:20px"></b></div>
+<div class="card wide"><small>Overall mixture</small><b id="ovr"></b><div id="pinfo" style="font-size:13px;color:var(--mut)"></div></div>
+<div class="card wide" aria-live="polite"><small>Phases present and lever rule</small><div id="lev" style="line-height:1.65"></div></div>
+</div>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const L0=46,R0=366,T0=14,B0=250;
+function cr(p,n){const o=[];for(let i=0;i<p.length-1;i++){const p0=p[Math.max(0,i-1)],p1=p[i],p2=p[i+1],p3=p[Math.min(p.length-1,i+2)];
+ for(let s=0;s<n;s++){const t=s/n,t2=t*t,t3=t2*t;o.push([0,1].map(k=>0.5*(2*p1[k]+(-p0[k]+p2[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(-p0[k]+3*p1[k]-3*p2[k]+p3[k])*t3)))}}
+ o.push(p[p.length-1]);return o}
+const S=p=>cr(p,10),rv=a=>a.slice().reverse();
+function lerpAt(xs,ys,v){for(let i=0;i<xs.length-1;i++){const a=xs[i],b=xs[i+1];if((a-v)*(b-v)<=0&&a!==b)return ys[i]+(ys[i+1]-ys[i])*(v-a)/(b-a)}return ys[xs.length-1]}
+/* ---------- diagram definitions ---------- */
+function vleD(){
+ const TA=373.15,TB=323.15,H=3900,PA=T=>Math.exp(H*(1/TA-1/T)),PB=T=>Math.exp(H*(1/TB-1/T)),N=100,X=[],Y=[],T=[];
+ for(let i=0;i<=N;i++){const x=i/N;let lo=300,hi=420;for(let k=0;k<50;k++){const m=(lo+hi)/2;if((1-x)*PA(m)+x*PB(m)-1>0)hi=m;else lo=m}
+  const t=(lo+hi)/2;X.push(x);T.push(t-273.15);Y.push(Math.min(1,x*PB(t)))}
+ const liq=X.map((x,i)=>[x,T[i]]),vap=Y.map((y,i)=>[y,T[i]]),xo=0.5;
+ const T1=lerpAt(X,T,xo),T3=lerpAt(Y,T,xo),T2=(T1+T3)/2,pts=[['Q',xo,(T2+T3)/2,'start of the example: x°=0.50','r']];
+ [[1,T1],[2,T2],[3,T3]].forEach(a=>{pts.push(['l'+a[0],lerpAt(T,X,a[1]),a[1],'liquid on the bubble curve at T'+a[0]+' = '+a[1].toFixed(1)+' °C','l']);pts.push(['v'+a[0],lerpAt(T,Y,a[1]),a[1],'vapour on the dew curve at T'+a[0]+' = '+a[1].toFixed(1)+' °C','r'])});
+ return{name:'Vapour–liquid, T–x (ideal)',x:[0,1],y:[40,110],xl:'x_B (mole fraction of B)',yl:'T (°C)',ends:['A','B'],mol:true,M:[18.0,46.1],xs:'x_B',note:'B is the more volatile component, so the vapour is richer in B than the liquid.',
+  reg:[['Liquid',[[0,40],[1,40]].concat(rv(liq))],['Liquid + Vapour',liq.concat(rv(vap))],['Vapour',[[0,110],[1,110]].concat(rv(vap))]],pts:pts,inv:[],init:[xo,(T2+T3)/2]}}
+function phenolD(){
+ const left=S([[7.5,22],[9.5,43],[12,50],[20,64],[30,67],[34,67.6]]),right=S([[34,67.6],[40,66.5],[50,64],[60,55],[63,50],[70,28.5],[72.5,22]]);
+ const dome=[[7.4,20]].concat(left,right.slice(1),[[72.7,20]]);
+ const cx=(arr,y)=>{const r=[];for(let i=0;i<arr.length-1;i++){const a=arr[i],b=arr[i+1];if((a[1]>y)!==(b[1]>y))r.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}return r.sort((a,b)=>a-b)};
+ const c=cx(dome,50);
+ return{name:'Liquid–liquid: phenol–water (UCST)',x:[0,80],y:[20,75],xl:'phenol (wt %)',yl:'T (°C)',ends:['water','phenol'],mol:false,xs:'w_phenol',
+  note:'L₁ = water-rich layer, L₂ = phenol-rich layer (the miscibility gap).',reg:[['L₁ + L₂',dome],['Homogeneous solution',[[0,20],[0,75],[80,75],[80,20]].concat(rv(dome))]],
+  pts:[['Wa',c[0],50,'water-rich layer at 50 °C'],['Wb',c[1],50,'phenol-rich layer at 50 °C'],['c',50,50,'overall mixture, 50 wt% phenol'],['Tc',34,67.6,'upper critical solution temperature']],inv:[],init:[50,50]}}
+function eutD(){
+ const TmA=573.15,TmB=673.15,hA=1.1*TmA,hB=1.1*TmB,xs=(Tm,h,T)=>Math.exp(h*(1/Tm-1/T));
+ let lo=300,hi=TmA;for(let k=0;k<60;k++){const m=(lo+hi)/2;if(xs(TmA,hA,m)+xs(TmB,hB,m)-1>0)hi=m;else lo=m}
+ const TE=(lo+hi)/2,xE=1-xs(TmA,hA,TE),lA=[],lB=[];
+ for(let n=0;n<=60;n++){const T=TmA-(TmA-TE)*n/60;lA.push([1-xs(TmA,hA,T),T-273.15]);const T2=TE+(TmB-TE)*n/60;lB.push([xs(TmB,hB,T2),T2-273.15])}
+ const te=TE-273.15,ta=TmA-273.15,tb=TmB-273.15;
+ return{name:'Solid–liquid: simple eutectic',x:[0,1],y:[te-90,tb+60],xl:'x_B (weight fraction of B)',yl:'T (°C)',ends:['A','B'],mol:false,xs:'x_B',
+  reg:[['Liquid',[[0,tb+60],[1,tb+60]].concat(rv(lA.concat(lB)))],['S_A + Liquid',lA.concat([[0,te]])],['Liquid + S_B',lB.concat([[1,te]])],['S_A + S_B',[[0,te],[1,te],[1,te-90],[0,te-90]]]],
+  pts:[['a',0,ta,'melting point of A'],['b',1,tb,'melting point of B'],['E',xE,te,'eutectic point'],['Q',0.3,tb-20,'liquid, start of cooling']],
+  inv:[{y:te,x0:0,x1:1,ph:[['S_A',0],['Liquid E',xE],['S_B',1]]}],init:[0.3,tb-20]}}
+function nacl(){
+ const ice=S([[0,0],[5,-2.9],[10,-6.5],[15,-10.9],[20,-16.5],[23.3,-21.1]]),dh=S([[23.3,-21.1],[24.2,-14],[25.2,-7],[26.3,0.1]]);
+ return{name:'Solid–liquid: NaCl–water (hydrate)',x:[0,100],y:[-30,15],xl:'NaCl (wt %)',yl:'T (°C)',ends:['H₂O','NaCl'],mol:false,xs:'w_NaCl',note:'Ice = solid H₂O. The vapour region of the full diagram is left out.',
+  reg:[['Liquid',[[0,15],[0,0]].concat(ice.slice(1),dh.slice(1),[[26.4,15]])],['Ice + Liquid',ice.concat([[0,-21.1]])],
+   ['Liquid + NaCl·2H₂O',dh.concat([[61.1,0.1],[61.1,-21.1]])],['Liquid + NaCl',[[26.3,0.1],[26.4,15],[100,15],[100,0.1]]],
+   ['NaCl·2H₂O + NaCl',[[61.1,0.1],[100,0.1],[100,-30],[61.1,-30]]],['Ice + NaCl·2H₂O',[[0,-21.1],[61.1,-21.1],[61.1,-30],[0,-30]]]],
+  pts:[['E',23.3,-21.1,'eutectic: ice + NaCl·2H₂O + liquid'],['P',26.3,0.1,'peritectic liquid'],['D',61.1,0.1,'composition of NaCl·2H₂O (61.1 wt% NaCl)']],
+  inv:[{y:-21.1,x0:0,x1:61.1,ph:[['Ice',0],['Liquid E',23.3],['NaCl·2H₂O',61.1]]},{y:0.1,x0:26.3,x1:100,ph:[['Liquid P',26.3],['NaCl·2H₂O',61.1],['NaCl',100]]}],init:[15,-5]}}
+function casi(){
+ const s1=S([[0,840],[0.03,815],[0.056,792]]),s2=S([[0.056,792],[0.08,900],[0.12,1010],[0.17,1110],[0.23,1210],[0.28,1275],[0.333,1314]]),
+ s3=S([[0.333,1314],[0.36,1300],[0.402,1268]]),s4=S([[0.402,1268],[0.43,1300],[0.47,1318],[0.5,1324]]),
+ s5=S([[0.5,1324],[0.54,1300],[0.6,1220],[0.65,1120],[0.694,1030]]),s6=S([[0.694,1030],[0.72,1120],[0.78,1250],[0.86,1350],[0.93,1410],[1,1450]]);
+ const liq=s1.concat(s2.slice(1),s3.slice(1),s4.slice(1),s5.slice(1),s6.slice(1));
+ return{name:'Solid–liquid: Ca–Si (compounds)',x:[0,1],y:[700,1500],xl:'x_B (mole fraction Si)',yl:'T (°C)',ends:['Ca','Si'],mol:true,M:[40.08,28.09],xs:'x_Si',note:'Axis is mole fraction; the weight % uses the molar masses above.',
+  reg:[['Liquid',[[0,1500],[1,1500]].concat(rv(liq))],['Ca(s) + Liquid',s1.concat([[0,792]])],['Ca(s) + Ca₂Si',[[0,792],[0.333,792],[0.333,700],[0,700]]],
+   ['Ca₂Si + Liquid',[[0.056,792],[0.333,792]].concat(rv(s2))],['Liquid + Ca₂Si',[[0.333,1268],[0.402,1268]].concat(rv(s3))],['Ca₂Si + CaSi',[[0.333,1268],[0.5,1268],[0.5,700],[0.333,700]]],
+   ['Liquid + CaSi',[[0.402,1268],[0.5,1268]].concat(rv(s4))],['CaSi + Liquid',[[0.5,1040],[0.667,1040],[0.667,1030],[0.694,1030]].concat(rv(s5))],
+   ['CaSi + CaSi₂',[[0.5,1040],[0.667,1040],[0.667,700],[0.5,700]]],['Liquid + Si(s)',[[0.694,1030],[1,1030],[1,1450]].concat(rv(s6))],['CaSi₂ + Si(s)',[[0.667,1030],[1,1030],[1,700],[0.667,700]]]],
+  pts:[['Ca',0,840,'melting point of Ca'],['E1',0.056,792,'eutectic'],['M1',0.333,1314,'Ca₂Si melts congruently'],['E2',0.402,1268,'eutectic'],['M2',0.5,1324,'CaSi melts congruently'],['E3',0.694,1030,'eutectic'],['Si',1,1450,'melting point of Si']],
+  inv:[{y:792,x0:0,x1:0.333,ph:[['Ca(s)',0],['Liquid E1',0.056],['Ca₂Si',0.333]]},{y:1268,x0:0.333,x1:0.5,ph:[['Ca₂Si',0.333],['Liquid E2',0.402],['CaSi',0.5]]},
+   {y:1040,x0:0.5,x1:0.667,ph:[['CaSi',0.5],['CaSi₂',0.667],['Liquid',0.69]]},{y:1030,x0:0.667,x1:1,ph:[['CaSi₂',0.667],['Liquid E3',0.694],['Si(s)',1]]}],init:[0.2,1000]}}
+function pbsn(){
+ const lPb=S([[0,327.5],[10,304],[20,281],[30,258],[40,236],[50,211],[61.9,183]]),sPb=S([[0,327.5],[3,295],[6,260],[9,232],[12,212],[15,196],[18.3,183]]),
+ vPb=S([[18.3,183],[15,155],[11,125],[7,95],[4.5,65],[2.5,30],[1.5,0]]),lSn=S([[61.9,183],[70,193],[80,207],[90,220],[100,232]]),
+ sSn=S([[97.8,183],[98.6,200],[99.4,217],[100,232]]),vSn=S([[97.8,183],[98.5,150],[99,110],[99.4,70],[99.8,0]]);
+ return{name:'Solid–liquid: Pb–Sn (partial solubility)',x:[0,100],y:[0,350],xl:'Sn (wt %)',yl:'T (°C)',ends:['Pb','Sn'],mol:false,xs:'w_Sn',note:'(Pb) and (βSn) are the lead-rich and tin-rich solid solutions.',
+  reg:[['Liquid',[[0,350],[100,350],[100,232]].concat(rv(lSn),rv(lPb))],['(Pb) + Liquid',lPb.concat([[18.3,183]],rv(sPb))],['(Pb)',sPb.concat(vPb.slice(1),[[0,0]])],
+   ['(Pb) + (βSn)',[[18.3,183],[97.8,183]].concat(vSn.slice(1),rv(vPb))],['Liquid + (βSn)',lSn.concat(rv(sSn))],['(βSn)',sSn.concat([[100,0]],rv(vSn))]],
+  pts:[['Pb',0,327.5,'melting point of Pb'],['α',18.3,183,'max solubility of Sn in (Pb)'],['E',61.9,183,'eutectic, 183 °C'],['β',97.8,183,'max solubility of Pb in (βSn)'],['Sn',100,232,'melting point of Sn'],['G',20,247,'example mixture: 20 wt% Sn at 247 °C']],
+  inv:[{y:183,x0:18.3,x1:97.8,ph:[['(Pb)',18.3],['Liquid E',61.9],['(βSn)',97.8]]}],init:[20,247]}}
+const DEFS=[vleD,phenolD,eutD,nacl,pbsn,casi];
+/* ---------- engine ---------- */
+let D,X0,X1,Y0,Y1,cur={x:0,T:0},selPt=null;
+const sx=x=>L0+(x-X0)/(X1-X0)*(R0-L0),sy=y=>B0-(y-Y0)/(Y1-Y0)*(B0-T0);
+const ix=p=>X0+(p-L0)/(R0-L0)*(X1-X0),iy=p=>Y0+(B0-p)/(B0-T0)*(Y1-Y0);
+const pol=a=>a.map(p=>sx(p[0]).toFixed(1)+','+sy(p[1]).toFixed(1)).join(' ');
+function el(n,a,par){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);(par||$('svg')).appendChild(e);return e}
+function inPoly(p,x,y){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+function crossX(p,y){const r=[];for(let i=0,j=p.length-1;i<p.length;j=i++){const a=p[i],b=p[j];if((a[1]>y)!==(b[1]>y))r.push(a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]))}return r.sort((a,b)=>a-b)}
+const phs=n=>n.split('+').map(s=>s.trim());
+const regAt=(x,y)=>D.reg.find(r=>inPoly(r.p,x,y));
+function chords(n,y){const iv=[];D.reg.forEach(r=>{if(r.n!==n)return;const c=crossX(r.p,y);for(let k=0;k+1<c.length;k+=2)iv.push([c[k],c[k+1]])});
+ iv.sort((a,b)=>a[0]-b[0]);const m=[],e=(X1-X0)*0.004;iv.forEach(i=>{if(m.length&&i[0]<=m[m.length-1][1]+e)m[m.length-1][1]=Math.max(m[m.length-1][1],i[1]);else m.push(i.slice())});return m}
+function orient(r,a,b,T,ph){const e=X1-X0;
+ const side=q=>{if(!q||q.n===r.n)return -1;const ps=phs(q.n),p=ps.includes(ph[0]),s=ps.includes(ph[1]);return p&&!s?0:(s&&!p?1:-1)};
+ for(const d of [.012,.03,.06]){const l=side(regAt(a-d*e,T)),rr=side(regAt(b+d*e,T));if(l>=0)return l===0;if(rr>=0)return rr===1}return true}
+function analyze(x,T){
+ const tol=(Y1-Y0)*0.003,iv=D.inv.find(v=>Math.abs(v.y-T)<=tol&&x>=v.x0-1e-9&&x<=v.x1+1e-9);
+ if(iv)return{name:'Invariant line (three phases)',F:0,inv:iv};
+ const r=regAt(x,T);if(!r)return{name:'On a boundary',F:'–',ph:[]};
+ const ph=phs(r.n);if(ph.length===1)return{name:r.n,F:2,ph:[{n:ph[0],x:x,w:1}]};
+ const c=chords(r.n,T).find(c=>x>=c[0]-1e-9&&x<=c[1]+1e-9);if(!c||c[1]-c[0]<1e-9)return{name:r.n,F:1,ph:[]};
+ const f=(x-c[0])/(c[1]-c[0]),first=orient(r,c[0],c[1],T,ph);
+ return{name:r.n,F:1,ph:[{n:first?ph[0]:ph[1],x:c[0],w:1-f,a:x-c[0]},{n:first?ph[1]:ph[0],x:c[1],w:f,a:c[1]-x}]}}
+const nf=(v,d)=>Math.abs(v)>=100?String(+(+v).toFixed(1)):String(+(+v).toPrecision(d||3));
+function fmtX(v){return D.mol?v.toFixed(3):(+v.toFixed(1)).toString()}
+function load(i){
+ D=DEFS[i]();X0=D.x[0];X1=D.x[1];Y0=D.y[0];Y1=D.y[1];selPt=null;
+ D.reg=D.reg.map(r=>({n:r[0],p:r[1]}));
+ const svg=$('svg');svg.innerHTML='';
+ D.reg.forEach(r=>{const k=phs(r.n).length,fill=k===1?'#378ADD':k===2?'#EF9F27':'#7F77DD';
+  el('polygon',{points:pol(r.p),style:'fill:'+fill+';fill-opacity:'+(k===1?.13:.26)+';stroke:var(--fg);stroke-width:1.1;stroke-linejoin:round'});});
+ D.reg.forEach(r=>{const xs=r.p.map(p=>sx(p[0])),ys=r.p.map(p=>sy(p[1])),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
+  const cands=[[(Math.max(...xs)+Math.min(...xs))/2,(Math.max(...ys)+Math.min(...ys))/2],[xs.reduce((a,b)=>a+b)/xs.length,ys.reduce((a,b)=>a+b)/ys.length]];
+  for(const c of cands){const q=r.p.map(p=>[sx(p[0]),sy(p[1])]),hw=r.n.length*2.7;if(w>r.n.length*5.2&&h>14&&[[-hw,0],[hw,0],[0,0],[-hw,5],[hw,5]].every(o=>inPoly(q,c[0]+o[0],c[1]+o[1]))){const t=el('text',{x:c[0],y:c[1]+4,'text-anchor':'middle',class:'l'});t.textContent=r.n;break}}});
+ el('line',{x1:L0,y1:B0,x2:R0,y2:B0,style:'stroke:var(--fg)'});el('line',{x1:L0,y1:T0,x2:L0,y2:B0,style:'stroke:var(--fg)'});
+ const tk=(a,b)=>{const raw=(b-a)/5,m=Math.pow(10,Math.floor(Math.log10(raw))),st=[1,2,5,10].map(k=>k*m).find(k=>k>=raw),o=[];for(let v=Math.ceil(a/st)*st;v<=b+1e-9;v+=st)o.push(+v.toFixed(6));return o};
+ tk(X0,X1).forEach(v=>{const t=el('text',{x:sx(v),y:B0+14,'text-anchor':'middle'});t.textContent=nf(v)});
+ tk(Y0,Y1).forEach(v=>{const t=el('text',{x:L0-5,y:sy(v)+4,'text-anchor':'end'});t.textContent=nf(v)});
+ let t=el('text',{x:(L0+R0)/2,y:B0+32,'text-anchor':'middle'});t.textContent=D.xl;
+ t=el('text',{x:L0,y:B0+46,'text-anchor':'middle',class:'p'});t.textContent=D.ends[0];t=el('text',{x:R0+8,y:B0+46,'text-anchor':'end',class:'p'});t.textContent=D.ends[1];
+ t=el('text',{x:4,y:T0+4});t.textContent=D.yl;
+ D.pts.forEach(p=>{el('circle',{cx:sx(p[1]),cy:sy(p[2]),r:3.5,style:'fill:var(--acc)'});const dr=p[4]||(p[1]>(X0+X1)*0.5?'l':'r'),tt=el('text',{x:sx(p[1])+(dr==='l'?-6:6),y:sy(p[2])-6,'text-anchor':dr==='l'?'end':'start',class:'p'});tt.textContent=p[0]});
+ ['vl','hl','e1','e2','dot'].forEach(id=>{});
+ el('line',{id:'vl',x1:0,y1:T0,x2:0,y2:B0,style:'stroke:var(--mut);stroke-dasharray:3 3'});
+ el('line',{id:'hl',x1:0,y1:0,x2:0,y2:0,style:'stroke:var(--acc);stroke-width:2.5',opacity:0});
+ el('circle',{id:'e1',r:4,style:'fill:var(--acc)',opacity:0});el('circle',{id:'e2',r:4,style:'fill:var(--acc)',opacity:0});
+ el('circle',{id:'dot',r:6,style:'fill:var(--bg);stroke:var(--fg);stroke-width:2'});
+ $('note').textContent=D.note||'';const xs=$('xs'),ts=$('ts');xs.min=X0;xs.max=X1;xs.step=(X1-X0)/400;ts.min=Y0;ts.max=Y1;ts.step=(Y1-Y0)/600;
+ $('mm').style.display=D.mol?'block':'none';if(D.mol){$('mA').value=D.M[0];$('mB').value=D.M[1]}
+ const pb=$('pts');pb.innerHTML='';D.pts.forEach((p,k)=>{const b=document.createElement('button');b.textContent=p[0];b.onclick=()=>{selPt=k;cur={x:p[1],T:p[2]};update()};pb.appendChild(b)});
+ cur={x:D.init[0],T:D.init[1]};update()}
+function update(){
+ const x=Math.min(X1,Math.max(X0,cur.x)),T=Math.min(Y1,Math.max(Y0,cur.T));cur={x:x,T:T};
+ $('xs').value=x;$('ts').value=T;$('xv').textContent=fmtX(x);$('tv').textContent=nf(T,4);
+ $('dot').setAttribute('cx',sx(x));$('dot').setAttribute('cy',sy(T));
+ $('vl').setAttribute('x1',sx(x));$('vl').setAttribute('x2',sx(x));
+ [...$('pts').children].forEach((b,k)=>b.className=k===selPt?'on':'');
+ const a=analyze(x,T);$('reg').textContent=a.name;$('fv').textContent=a.F;
+ $('ovr').textContent=D.xs+' = '+fmtX(x)+(D.mol?'':(D.xl.includes('%')?' %':''))+',  T = '+nf(T,4)+' °C';
+ $('pinfo').textContent=selPt!==null?D.pts[selPt][0]+': '+D.pts[selPt][3]+' ('+D.xs+' = '+fmtX(D.pts[selPt][1])+', T = '+nf(D.pts[selPt][2],4)+' °C)':'';
+ ['hl','e1','e2'].forEach(id=>$(id).setAttribute('opacity',0));
+ let h='';
+ if(a.inv){h=a.inv.ph.map(p=>p[0]+' at '+D.xs+' = '+fmtX(p[1])).join('<br>')+'<br><span style="color:var(--mut)">Three phases coexist and F = 0: T stays fixed while the reaction runs. Move T just above or just below the line to apply the lever rule on each side.</span>'}
+ else if(!a.ph.length)h='Move slightly off the boundary to see the phases.';
+ else{
+  const MA=+$('mA').value||1,MB=+$('mB').value||1;
+  const mass=a.ph.map(p=>p.w*(p.x*MB+(1-p.x)*MA)),tot=mass.reduce((u,v)=>u+v,0);
+  h=a.ph.map((p,i)=>{const pc=(p.w*100).toFixed(1);return '<b>'+p.n+'</b>: '+D.xs+' = '+fmtX(p.x)+' → '+(D.mol?pc+' mol% = '+(mass[i]/tot*100).toFixed(1)+' wt%':pc+' wt%')}).join('<br>');
+  if(a.ph.length===2){h+='<br><span style="color:var(--mut)">Lever arms: '+a.ph[0].n+' ← '+fmtX(a.ph[0].a)+' | '+fmtX(a.ph[1].a)+' → '+a.ph[1].n+'. Phase amount = opposite arm ÷ whole tie line.</span>';
+   const c=chords(a.name,T).find(c=>x>=c[0]-1e-9&&x<=c[1]+1e-9);
+   $('hl').setAttribute('x1',sx(c[0]));$('hl').setAttribute('x2',sx(c[1]));$('hl').setAttribute('y1',sy(T));$('hl').setAttribute('y2',sy(T));
+   [['e1',c[0]],['e2',c[1]]].forEach(q=>{$(q[0]).setAttribute('cx',sx(q[1]));$(q[0]).setAttribute('cy',sy(T))});['hl','e1','e2'].forEach(id=>$(id).setAttribute('opacity',1))}
+  else h+='<br><span style="color:var(--mut)">Single phase: its composition equals the overall composition.</span>'}
+ $('lev').innerHTML=h}
+function fromEv(e){const svg=$('svg'),p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());selPt=null;cur={x:ix(p.x),T:iy(p.y)};update()}
+let down=false;$('svg').onpointerdown=e=>{down=true;fromEv(e)};$('svg').onpointermove=e=>{if(down)fromEv(e)};window.onpointerup=()=>down=false;
+$('xs').oninput=e=>{selPt=null;cur.x=+e.target.value;update()};$('ts').oninput=e=>{selPt=null;cur.T=+e.target.value;update()};
+$('mA').oninput=$('mB').oninput=update;
+DEFS.forEach((f,i)=>{const o=document.createElement('option');o.value=i;o.textContent=f().name;$('dsel').appendChild(o)});
+$('dsel').onchange=e=>load(+e.target.value);load(0);
+</script></body></html>
